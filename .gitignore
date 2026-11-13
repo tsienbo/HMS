@@ -19,3 +19,6 @@ server/mail.env
 
 # 本机初始化标记（旧版 start.py 用过，现在按实际库状态判断）
 .db-initialized
+
+# start.py 发现虚拟环境损坏时改名留下的旧环境
+.venv-broken-*/

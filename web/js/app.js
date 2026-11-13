@@ -3024,6 +3024,32 @@ function closeCaptcha() {
   if (r) r(null);
 }
 
+/* 挂号 / 窗口代约共用：普通号源直接调接口；余号 ≤ 3 收到 428 CAPTCHA_REQUIRED 时弹出算术验证码重试 */
+async function bookWithCaptcha(scheduleId, patient, mode) {
+  let capToken = '';
+  let capAnswer = '';
+  while (true) {
+    try {
+      const apt = (mode === 'proxy')
+        ? await apiProxyBooking(scheduleId, patient, capToken, capAnswer)
+        : await apiCreateAppointment(scheduleId, patient, capToken, capAnswer);
+      return { ok: true, apt: apt };
+    } catch (e) {
+      if (e && e.code === 'CAPTCHA_REQUIRED') {
+        if (capToken) alert(t('captcha_wrong'));
+        const why = document.getElementById('captchaWhy');
+        if (why) why.textContent = t('captcha_why', { n: (e.data && e.data.remain) || '…' });
+        const c = await openCaptcha();
+        if (!c) return { ok: false, cancelled: true };
+        capToken = c.token;
+        capAnswer = c.answer;
+        continue;
+      }
+      return { ok: false, message: (e && e.message) || t('fail') };
+    }
+  }
+}
+
 
 /* ============================================================
  * 十四、挂号审计时间线（④）
@@ -3491,23 +3517,28 @@ async function proxyDeptChange() {
 async function submitProxy() {
   const sid = document.getElementById('pxSchedule').value;
   const tip = document.getElementById('proxyTip');
-  if (!sid) { alert('请先选一个时段'); return; }
+  function fail(msg) {
+    if (tip) tip.textContent = msg;
+    alert(msg);
+  }
+  if (tip) tip.textContent = '';
+  if (!sid) { fail('请先选一个时段'); return; }
   const nm = readName('pxName');
-  if (!nm.ok) { alert(nm.msg); return; }
+  if (!nm.ok) { fail(nm.msg); return; }
   const doc = readDoc('px');
-  if (!doc.ok) { alert(doc.msg); return; }
+  if (!doc.ok) { fail(doc.msg); return; }
   const ph = readPhone('px');
-  if (!ph.ok) { alert(ph.msg); return; }
+  if (!ph.ok) { fail(ph.msg); return; }
   const em = readEmail('pxEmail');
-  if (!em.ok) { alert(em.msg); return; }
+  if (!em.ok) { fail(em.msg); return; }
 
   const done = await bookWithCaptcha(sid, {
-    name: nm.name, idType: doc.idType, nationality: doc.nationality, idCard: doc.idCard, sex: doc.sex,
+    name: nm.name, idType: doc.idType, nationality: doc.nationality, idCard: doc.idCard, docKey: doc.docKey, sex: doc.sex,
     phoneCc: ph.phoneCc, phone: ph.phone, email: em.email,
   }, 'proxy');
 
   if (!done.ok) {
-    if (!done.cancelled) alert(done.message);
+    if (!done.cancelled) fail(done.message);
     return;
   }
 
